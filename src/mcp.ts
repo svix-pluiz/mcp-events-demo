@@ -1,17 +1,17 @@
-// The MCP server, on the official SDK. `createMcpHandler` serves both protocol
-// eras from one factory: 2026-07-28 clients (like opencode) and 2025-era ones
-// (like the webhook subscriber), statelessly.
+// The MCP server, with the official SDK. `createMcpHandler` serves both
+// protocol versions: 2026-07-28 clients (for example, opencode) and 2025
+// clients (for example, the webhook subscriber). It keeps no session state.
 //
-// Besides the tools, it implements MCP Events, with Svix doing the delivery:
+// The server supplies tools and MCP Events. Svix sends the events:
 //
-// - `events/subscribe` / `events/unsubscribe` (webhook delivery, as in
-//   OpenAI's MCP Events): forwarded to Svix's MCP Events API, which challenges
-//   the callback, stores the subscription as an endpoint, then signs,
-//   delivers and retries events.
+// - `events/subscribe` and `events/unsubscribe` (webhook delivery, as in
+//   OpenAI's MCP Events): The server sends these requests to the Svix MCP
+//   Events API. Svix challenges the callback and keeps the subscription as an
+//   endpoint. Svix signs, sends and retries the events.
 // - `events/stream` (push delivery, the `io.modelcontextprotocol/events`
-//   extension): the request stays open, and the server subscribes itself
-//   through the same Svix API with a callback on this server
-//   (`/svix/streams/{id}`), forwarding what Svix delivers into the stream.
+//   extension): The request stays open. The server subscribes to Svix with
+//   `STREAM_CALLBACK_URL` as the callback. This URL is a `svix listen` relay
+//   to `/svix/streams`. The server sends each event from Svix into the stream.
 import { randomUUID } from "node:crypto";
 import { createMcpHandler, McpServer, ProtocolError, type ServerContext } from "@modelcontextprotocol/server";
 import { EndpointChallengeMode, McpEventsDeliveryMode } from "svix";
@@ -24,17 +24,23 @@ import { newSecret, verifyWebhook } from "./webhook.ts";
 
 const EVENTS_EXTENSION = "io.modelcontextprotocol/events";
 const SUBSCRIPTION_ID_META = "io.modelcontextprotocol/subscriptionId";
-/** How often an idle stream gets a heartbeat. Clients give up after a few missed ones. */
+/**
+ * The interval between heartbeats on an idle stream. A client closes the
+ * stream after some missed heartbeats.
+ */
 const HEARTBEAT_MS = 25_000;
-/** The Svix subscription behind a stream lives this long, and is refreshed halfway through. */
+/**
+ * The lifetime of the Svix subscription for a stream. The server refreshes the
+ * subscription at half of this time.
+ */
 const STREAM_TTL_MS = 60 * 60 * 1000;
 
 // JSON-RPC and MCP Events error codes.
 const INVALID_PARAMS = -32602;
 const INTERNAL_ERROR = -32603;
-/** `CallbackEndpointError`, as in OpenAI's MCP Events docs. */
+/** `CallbackEndpointError`, from the OpenAI MCP Events documentation. */
 const CALLBACK_ENDPOINT_ERROR = -32015;
-/** `NotFound`: an unknown event type. */
+/** `NotFound`: the event type is unknown. */
 const NOT_FOUND = -32023;
 
 // ---- Tools ---------------------------------------------------------------
@@ -97,7 +103,7 @@ function registerTools(mcp: McpServer) {
 
 // ---- MCP Events ----------------------------------------------------------
 
-/** The event and its arguments, checked. */
+/** Checks the event name and its arguments. */
 function eventTarget(name: string, args: unknown) {
   if (!findEvent(name)) {
     throw new ProtocolError(NOT_FOUND, `Unknown event \`${name}\``);
@@ -111,7 +117,7 @@ function eventTarget(name: string, args: unknown) {
 
 function svixError(e: unknown): ProtocolError {
   const { status, code, message, body } = describeSvixError(e);
-  // Svix uses the same `reason`s as MCP Events' CallbackEndpointError.
+  // Svix uses the same `reason` values as the MCP Events CallbackEndpointError.
   if (code && ["timeout", "connection_failed", "bad_status", "challenge_failed"].includes(code)) {
     return new ProtocolError(CALLBACK_ENDPOINT_ERROR, message, { reason: code });
   }
@@ -133,7 +139,7 @@ function svixSubscribe(
       arguments: args,
       delivery: { mode: McpEventsDeliveryMode.Webhook, ...delivery },
       ...(ttlMs === undefined ? {} : { ttlMs }),
-      // ChatGPT (and this server's stream callbacks) echo the challenge.
+      // ChatGPT and the stream callbacks of this server echo the challenge.
       challengeMode: EndpointChallengeMode.Echo,
       channels: [subscriptionChannel(args)],
     })
@@ -155,7 +161,7 @@ const SubscribeParams = z.looseObject({
   name: z.string(),
   arguments: z.record(z.string(), z.unknown()).optional(),
   delivery: Delivery.extend({ secret: z.string().startsWith("whsec_") }),
-  // Absent: Svix's default (7 days). `null`: never expires.
+  // No value: the Svix default (7 days). `null`: the subscription does not expire.
   ttlMs: z.number().nullable().optional(),
 });
 const UnsubscribeParams = z.looseObject({
@@ -174,7 +180,7 @@ async function subscribe(params: z.infer<typeof SubscribeParams>) {
   const { name, args } = eventTarget(params.name, params.arguments);
   const { url, secret } = params.delivery;
   const out = await svixSubscribe(name, args, { url, secret }, params.ttlMs);
-  // No replay: `cursor` is ignored, and the result's is always null.
+  // The server does not replay events. It ignores `cursor` and always returns `null`.
   return {
     id: out.id,
     refreshBefore: out.refreshBefore?.toISOString() ?? null,
@@ -197,14 +203,25 @@ interface Stream {
   notify: (method: string, params: Record<string, unknown>) => Promise<void>;
 }
 
-/** Open `events/stream` requests, by the ID in their callback URL. */
+/** The open `events/stream` requests, by the ID in their callback URL. */
 const streams = new Map<string, Stream>();
+
+/**
+ * Returns the callback URL for a stream: the shared URL with `?stream=<id>`.
+ * Thus Svix keeps one subscription for each stream. `svix listen` removes the
+ * query. Thus the server uses the signing secret to find the stream.
+ */
+function streamCallbackUrl(id: string) {
+  const url = new URL(config.streamCallbackUrl);
+  url.searchParams.set("stream", id);
+  return url.toString();
+}
 
 async function stream(params: z.infer<typeof StreamParams>, ctx: ServerContext) {
   const { name, args } = eventTarget(params.name, params.arguments);
   const meta = { [SUBSCRIPTION_ID_META]: ctx.mcpReq.id };
   const id = randomUUID();
-  const url = `${config.publicBaseUrl}/svix/streams/${id}`;
+  const url = streamCallbackUrl(id);
   const s: Stream = {
     name,
     secret: newSecret(),
@@ -212,7 +229,7 @@ async function stream(params: z.infer<typeof StreamParams>, ctx: ServerContext) 
   };
   const label = `${name} ${JSON.stringify(args)}`;
 
-  // Registered first: Svix challenges the callback before `subscribe` returns.
+  // Add the stream first. Svix challenges the callback before `subscribe` returns.
   streams.set(id, s);
   try {
     await svixSubscribe(name, args, { url, secret: s.secret }, STREAM_TTL_MS);
@@ -222,7 +239,7 @@ async function stream(params: z.infer<typeof StreamParams>, ctx: ServerContext) 
   }
   console.log(`[stream] opened ${label} (subscription ${String(ctx.mcpReq.id)})`);
 
-  // No replay: a client resuming from a cursor is told its history is gone.
+  // The server does not replay events. If the client gives a cursor, tell it that the history is lost.
   await s.notify("notifications/events/active", {
     cursor: null,
     truncated: typeof params.cursor === "string",
@@ -237,7 +254,7 @@ async function stream(params: z.infer<typeof StreamParams>, ctx: ServerContext) 
     );
   }, STREAM_TTL_MS / 2);
 
-  // Held open until the client goes away.
+  // Keep the request open until the client closes it.
   const signal = ctx.mcpReq.signal;
   await new Promise<void>((resolve) => {
     if (signal.aborted) resolve();
@@ -255,33 +272,33 @@ async function stream(params: z.infer<typeof StreamParams>, ctx: ServerContext) 
 }
 
 /**
- * Deletes the Svix subscriptions of streams from a previous run: no stream
- * survives a restart (clients reconnect and get new ones), but a killed server
- * can't unsubscribe.
+ * Deletes the Svix subscriptions of streams from an earlier run. All streams
+ * stop when the server stops, and clients open new streams. But a killed
+ * server cannot unsubscribe.
  */
 export async function removeStaleStreamSubscriptions() {
-  const prefix = `${config.publicBaseUrl}/svix/streams/`;
   const { data } = await svix.endpoint.list(appId, { limit: 250 });
-  const stale = data.filter((e) => e.url.startsWith(prefix) && !streams.has(e.url.slice(prefix.length)));
+  const stale = data.filter((e) => {
+    const id = URL.canParse(e.url) ? new URL(e.url).searchParams.get("stream") : null;
+    return e.metadata?._svix_chatgpt_mcp_events !== undefined && id !== null && !streams.has(id);
+  });
   await Promise.all(stale.map((e) => svix.endpoint.delete(appId, e.id)));
   if (stale.length > 0) console.log(`[stream] removed ${stale.length} stale stream subscription(s)`);
 }
 
-/** Svix's deliveries for open streams: answers the challenge, forwards events. */
+/**
+ * Receives the Svix deliveries for open streams. Echoes the challenge, and
+ * sends each event into its stream.
+ */
 export function handleStreamDelivery(
-  id: string,
   headers: Record<string, string | string[] | undefined>,
   body: string,
 ): { status: number; body?: unknown } {
-  const s = streams.get(id);
+  const s = [...streams.values()].find((s) => verifyWebhook(s.secret, headers, body) === undefined);
   if (!s) {
-    // Svix stops retrying an MCP Events subscription on 410.
+    // No open stream has this signature. The stream closed, for example before
+    // a restart. On 410, Svix stops the retries for an MCP Events subscription.
     return { status: 410 };
-  }
-  const problem = verifyWebhook(s.secret, headers, body);
-  if (problem) {
-    console.error(`[stream] rejected a delivery for ${s.name}: ${problem}`);
-    return { status: 401 };
   }
   const payload = JSON.parse(body);
   if (payload.type === "verification") {
@@ -302,8 +319,8 @@ function createServer() {
     { name: "fake-github-app", title: "Fake GitHub App (MCP Events demo)", version: "0.1.0" },
     {
       capabilities: {
-        // `events` is how OpenAI's MCP Events looks for support; the
-        // extension is how 2026-07-28 clients do.
+        // OpenAI's MCP Events requires `events`. 2026-07-28 clients require
+        // the extension.
         events: {},
         extensions: { [EVENTS_EXTENSION]: {} },
       } as never,

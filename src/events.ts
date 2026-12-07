@@ -1,8 +1,8 @@
 import { z } from "zod";
 
-// The events the MCP server offers. Each is a Svix event type; the
-// subscription arguments become Svix channels, so Svix only delivers matching
-// messages to a subscription's endpoint.
+// The events that the MCP server supplies. Each event is a Svix event type.
+// The server makes Svix channels from the subscription arguments. Svix sends a
+// message only to the subscriptions with the same channel.
 
 type JsonSchema = Record<string, unknown>;
 
@@ -13,14 +13,14 @@ export interface EventDefinition {
   payloadSchema: JsonSchema;
 }
 
-/** Arguments every event takes: a repo, optionally narrowed to one PR. */
+/** The arguments for all events: a repo, and an optional PR number. */
 const repoArguments: JsonSchema = {
   type: "object",
   properties: {
     repo: {
       type: "string",
-      // No `pattern`: some clients (opencode) can't check schemas with one.
-      // `validateArguments` checks the format instead.
+      // Do not add a `pattern`. Some clients (for example, opencode) cannot
+      // check a schema with a pattern. `EventArguments` checks the format.
       description: "Repository full name, `owner/name`, e.g. `acme/widgets`.",
     },
     pull_number: {
@@ -160,13 +160,13 @@ export function findEvent(name: string): EventDefinition | undefined {
   return EVENTS.find((e) => e.name === name);
 }
 
-// Svix channels allow `[a-zA-Z0-9\-_.:+]`, so `/` and `#` become `:`.
+// Svix channels allow only `[a-zA-Z0-9\-_.:+]`. Thus `/` and `#` change to `:`.
 export const repoChannel = (repo: string) => `repo:${repo.replace("/", ":")}`;
 export const pullChannel = (repo: string, number: number) => `${repoChannel(repo)}:pr:${number}`;
 
 /**
- * What `repoArguments` describes, for checking subscriptions. Kept apart from
- * the JSON Schema, which can't carry the `repo` pattern (see `repoArguments`).
+ * Checks the subscription arguments that `repoArguments` describes. The JSON
+ * Schema cannot contain the `repo` pattern. Thus this check is separate.
  */
 export const EventArguments = z.strictObject({
   repo: z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/, "must be a repository full name like `acme/widgets`"),
@@ -174,7 +174,7 @@ export const EventArguments = z.strictObject({
 });
 export type EventArguments = z.infer<typeof EventArguments>;
 
-/** The channel a subscription with these (valid) arguments listens on. */
+/** Returns the channel for a subscription. The arguments must be valid. */
 export function subscriptionChannel(args: EventArguments): string {
   return args.pull_number === undefined ? repoChannel(args.repo) : pullChannel(args.repo, args.pull_number);
 }

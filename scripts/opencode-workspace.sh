@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# (Re)creates the checkout opencode works in: demo-repo/ as a git repo on PR
-# #42's branch, with the fake GitHub App's MCP server in its project config.
+# Creates the opencode workspace again: the demo-repo/ code as a git repo on the
+# branch of PR #42. Its project configuration contains the fake GitHub App MCP server.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 dest="${1:-$root/.opencode-workspace/acme-widgets}"
 mcp_url="${MCP_SERVER_URL:-http://127.0.0.1:3000/mcp}"
 
-# A reset starts over: the old automations' session remembers fixing the code
-# this wipes, and would trust that memory over the fresh checkout.
+# Delete the old automations. Their session remembers the earlier fix. The
+# agent trusts that memory more than the new checkout.
 if [ -d "$dest" ]; then
   opencode api GET /api/experimental/automation -H "x-opencode-directory:$dest" 2>/dev/null |
     node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{for(const a of JSON.parse(s||"{\"data\":[]}").data)console.log(a.id)})' |

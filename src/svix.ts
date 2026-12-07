@@ -1,13 +1,13 @@
-// The Svix client (`endpoint.mcpEvents` needs svix 2.10+).
+// The Svix client. `endpoint.mcpEvents` needs svix 2.10 or later.
 import { ApiException, Svix } from "svix";
 import { config } from "./config.ts";
 
 export const svix = new Svix(config.svixAuthToken, { serverUrl: config.svixServerUrl });
 
-/** The Svix application (by UID) every subscription and message lives in. */
+/** The Svix application (by UID) for all subscriptions and messages. */
 export const appId = config.svixAppUid;
 
-/** A Svix API error's `code` (e.g. `challenge_failed`) and a readable message. */
+/** Gets the `code` (for example, `challenge_failed`) and a clear message from a Svix API error. */
 export function describeSvixError(e: unknown): { status?: number; code?: string; message: string; body?: unknown } {
   if (!(e instanceof ApiException)) {
     return { message: (e as Error).message };

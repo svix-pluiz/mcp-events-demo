@@ -1,5 +1,6 @@
-// One process: the fake GitHub App (UI at `/`, API at `/api/*`) and the MCP
-// server (`/mcp`), so the MCP tools read the same state the UI changes.
+// One process serves the fake GitHub App (the page at `/`, the API at
+// `/api/*`) and the MCP server (`/mcp`). Thus the MCP tools read the state
+// that the page changes.
 import { readFileSync } from "node:fs";
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { config } from "./config.ts";
@@ -8,7 +9,7 @@ import { toNodeHandler } from "@modelcontextprotocol/node";
 import { handleStreamDelivery, mcpHandler, removeStaleStreamSubscriptions } from "./mcp.ts";
 import { appId, svix } from "./svix.ts";
 
-/** Serves both MCP protocol eras (2025 and 2026-07-28). */
+/** Serves both MCP protocol versions (2025 and 2026-07-28). */
 const mcp = toNodeHandler(mcpHandler);
 
 const UI = readFileSync(new URL("./ui.html", import.meta.url), "utf8");
@@ -67,9 +68,8 @@ const server = createServer(async (req, res) => {
       console.log(`[mcp] ${req.method}`);
       return await mcp(req, res);
     }
-    const delivery = url.pathname.match(/^\/svix\/streams\/([0-9a-f-]+)$/);
-    if (req.method === "POST" && delivery) {
-      const out = handleStreamDelivery(delivery[1]!, req.headers, await readBody(req));
+    if (req.method === "POST" && url.pathname === "/svix/streams") {
+      const out = handleStreamDelivery(req.headers, await readBody(req));
       return out.body === undefined ? res.writeHead(out.status).end() : json(res, out.status, out.body);
     }
     if (req.method === "GET" && url.pathname === "/") {
@@ -93,11 +93,19 @@ const server = createServer(async (req, res) => {
   }
 });
 
-// Before listening, so it can't race streams opened by reconnecting clients.
+// Do this before the server listens. Then it cannot delete the new streams of clients that connect again.
 await removeStaleStreamSubscriptions().catch((e) => console.error(`[stream] cleanup failed: ${e.message}`));
 
 server.listen(config.port, () => {
   console.log(`Fake GitHub App: http://127.0.0.1:${config.port}/`);
   console.log(`MCP server:      http://127.0.0.1:${config.port}/mcp`);
-  console.log(`Svix:            ${config.svixServerUrl} (app ${config.svixAppUid})`);
+  console.log(`Svix:            ${config.svixServerUrl ?? "Svix Cloud"} (app ${config.svixAppUid})`);
+  console.log(`Stream callback: ${config.streamCallbackUrl}`);
+  const { hostname } = new URL(config.streamCallbackUrl);
+  if (!config.svixServerUrl && ["127.0.0.1", "localhost", "[::1]"].includes(hostname)) {
+    console.warn(
+      "Warning: Svix Cloud can't reach a local stream callback. Run `npx svix-cli listen " +
+        `http://127.0.0.1:${config.port}/svix/streams\` and set STREAM_CALLBACK_URL to the URL it prints.`,
+    );
+  }
 });

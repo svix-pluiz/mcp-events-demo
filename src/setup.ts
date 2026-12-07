@@ -1,10 +1,10 @@
-// Creates the Svix application and one event type per MCP event.
+// Creates the Svix application and one event type for each MCP event.
 import { config } from "./config.ts";
 import { EVENTS } from "./events.ts";
 import { appId, svix } from "./svix.ts";
 
 const app = await svix.application.getOrCreate({ name: "MCP Events demo (fake GitHub App)", uid: appId });
-console.log(`App ${app.uid} (${app.id}) on ${config.svixServerUrl}`);
+console.log(`App ${app.uid} (${app.id}) on ${config.svixServerUrl ?? "Svix Cloud"}`);
 
 for (const event of EVENTS) {
   await svix.eventType.upsert(event.name, {

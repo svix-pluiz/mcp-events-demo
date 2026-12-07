@@ -8,8 +8,9 @@ function env(name: string, fallback?: string): string {
 }
 
 export const config = {
-  get svixServerUrl() {
-    return env("SVIX_SERVER_URL", "http://127.0.0.1:8071").replace(/\/$/, "");
+  /** For Svix Cloud, do not set this. The SDK gets the region from the token. */
+  get svixServerUrl(): string | undefined {
+    return process.env.SVIX_SERVER_URL?.replace(/\/$/, "") || undefined;
   },
   get svixAuthToken() {
     return env("SVIX_AUTH_TOKEN");
@@ -20,9 +21,12 @@ export const config = {
   get port() {
     return Number(env("PORT", "3000"));
   },
-  /** Where Svix reaches this server, for the callbacks behind `events/stream`. */
-  get publicBaseUrl() {
-    return env("PUBLIC_BASE_URL", `http://127.0.0.1:${this.port}`).replace(/\/$/, "");
+  /**
+   * The URL where Svix sends the events for `events/stream`. Use the URL from
+   * `svix listen`. The relay sends the events to `/svix/streams` on this server.
+   */
+  get streamCallbackUrl() {
+    return env("STREAM_CALLBACK_URL", `http://127.0.0.1:${this.port}/svix/streams`);
   },
   get mcpServerUrl() {
     return env("MCP_SERVER_URL", "http://127.0.0.1:3000/mcp");

@@ -208,7 +208,7 @@
 <script>
 const $ = (id) => document.getElementById(id);
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
-/** Just enough Markdown: paragraphs, `- ` lists and inline code. */
+/** Converts a small Markdown subset: paragraphs, `- ` lists and inline code. */
 function md(text) {
   const inline = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
   return String(text ?? "").split(/\n{2,}/).map((block) => {
@@ -383,7 +383,7 @@ async function refreshSubs() {
     if (error) throw new Error(error);
     $("subs").innerHTML = subscriptions.map((s) => `
       <div class="event"><code>${esc(s.event)}</code> ${s.disabled ? '<span class="err">disabled</span>' : ""}<br>
-        <span style="color:var(--muted)">${esc(s.arguments)} · ${s.url.includes("/svix/streams/") ? "push stream" : "webhook"}</span></div>`).join("")
+        <span style="color:var(--muted)">${esc(s.arguments)} · ${s.url.includes("stream=") ? "push stream" : "webhook"}</span></div>`).join("")
       || "None. Set up opencode or run <code>npm run subscriber</code>.";
   } catch (e) {
     $("subs").innerHTML = `<span class="err">${esc(e.message)}</span>`;
@@ -407,7 +407,7 @@ refresh();
 refreshSubs();
 setInterval(refresh, 1500);
 setInterval(refreshSubs, 4000);
-setInterval(() => pull && render(), 30000); // keep "x minutes ago" fresh
+setInterval(() => pull && render(), 30000); // Update the "x minutes ago" text.
 </script>
 </body>
 </html>

@@ -2,11 +2,11 @@ import { RetryBudget } from "./retry.ts";
 
 export interface HttpClientOptions {
   baseUrl: string;
-  /** Retries allowed per minute, across all requests. */
+  /** The number of retries allowed each minute, for all requests. */
   retriesPerMinute?: number;
 }
 
-/** A small fetch wrapper that retries 5xx responses within a retry budget. */
+/** A small fetch wrapper. It retries 5xx responses in the limit of a retry budget. */
 export class HttpClient {
   readonly #baseUrl: string;
   readonly #budget: RetryBudget;

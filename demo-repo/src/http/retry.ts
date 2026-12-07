@@ -1,13 +1,13 @@
 export interface RetryBudgetOptions {
-  /** Retries allowed per window. */
+  /** The number of retries allowed in each window. */
   maxRetries: number;
-  /** How long a window lasts, in milliseconds. */
+  /** The duration of a window, in milliseconds. */
   windowMs: number;
-  /** The clock, for tests. */
+  /** The clock. Tests replace it. */
   now?: () => number;
 }
 
-/** Caps how many retries the HTTP client makes per time window. */
+/** Sets a limit on the retries of the HTTP client in each time window. */
 export class RetryBudget {
   readonly #options: RetryBudgetOptions;
   readonly #now: () => number;
@@ -20,7 +20,7 @@ export class RetryBudget {
     this.#windowStart = this.#now();
   }
 
-  /** Spends one retry from the budget. Returns `false` when none is left. */
+  /** Uses one retry from the budget. Returns `false` when no retries are left. */
   tryAcquire(): boolean {
     this.#tick();
     if (this.#spent > this.#options.maxRetries + 1) {
@@ -30,7 +30,7 @@ export class RetryBudget {
     return true;
   }
 
-  /** Retries left in the current window. */
+  /** The number of retries left in the current window. */
   get remaining(): number {
     this.#tick();
     return Math.max(0, this.#options.maxRetries - this.#spent);

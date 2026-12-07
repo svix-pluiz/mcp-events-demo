@@ -1,7 +1,6 @@
-// A fake, partial GitHub App with one pull request, acme/widgets#42, and the
-// feedback it can get: CI results and reviews. Each one is recorded and sent
-// to Svix as a GitHub-shaped payload, wrapped in the MCP Events delivery
-// envelope. State is in memory, so a restart starts the PR over.
+// A fake GitHub App with one pull request, acme/widgets#42. It records CI
+// results and reviews. It sends each one to Svix as a GitHub payload in the
+// MCP Events envelope. The state is in memory. A restart resets the PR.
 import { randomUUID } from "node:crypto";
 import { pullChannel, repoChannel } from "./events.ts";
 import { appId, svix } from "./svix.ts";
@@ -77,7 +76,7 @@ let nextId = 1000;
 const id = () => nextId++;
 const now = () => new Date().toISOString();
 
-/** The one pull request. Its code is demo-repo/, which opencode works on. */
+/** The pull request. Its code is in demo-repo/. opencode changes this code. */
 export const pull: PullRequest = {
   repo: "acme/widgets",
   number: 42,
@@ -115,7 +114,7 @@ async function emit(name: string, data: unknown, summary: string) {
   const entry: EmittedEvent = { eventId, name, timestamp, channels, summary };
   eventLog.unshift(entry);
   try {
-    // Svix delivers the payload as-is, so it is the MCP Events envelope.
+    // Svix sends the payload without changes. Thus the payload is the MCP Events envelope.
     const msg = await svix.message.create(appId, {
       eventType: name,
       eventId,
@@ -132,7 +131,7 @@ async function emit(name: string, data: unknown, summary: string) {
 
 // ---- Actions -------------------------------------------------------------
 
-/** What `npm test` prints for demo-repo/ as it is on the PR. */
+/** The `npm test` output for the demo-repo/ code on the PR. */
 const FAILURE = {
   title: "2 tests failed",
   summary: "1 passed, 2 failed in test/http/retry.test.ts",
@@ -154,7 +153,7 @@ const FAILURE = {
 };
 const SUCCESS = { title: "All tests passed", summary: "3 passed in test/http/retry.test.ts", text: "ℹ tests 3  pass 3  fail 0" };
 
-/** A run of the `test` check finished. */
+/** Records a completed run of the `test` check. */
 export function completeCheckRun(conclusion: CheckRun["conclusion"]) {
   const checkId = id();
   const check: CheckRun = {

@@ -1,7 +1,6 @@
-// Stands in for an MCP client that supports MCP Events (like ChatGPT): it
-// subscribes through the MCP server, receives the signed webhook deliveries
-// from Svix on its callback URL, and reacts to them by calling the server's
-// tools, the way an agent would.
+// An MCP client with MCP Events support, as ChatGPT. It subscribes through
+// the MCP server and receives the signed webhooks from Svix on its callback
+// URL. For each event, it calls the server tools, as an agent does.
 //
 //   npm run subscriber -- --repo acme/widgets [--pr 42] [--events all|name,...] [--ttl-ms 120000]
 import { createServer } from "node:http";
@@ -32,11 +31,11 @@ const c = {
 
 // ---- MCP client ----------------------------------------------------------
 
-// The default 2025-era handshake, like ChatGPT's. (opencode uses 2026-07-28.)
+// Uses the default 2025 handshake, as ChatGPT does. opencode uses 2026-07-28.
 const client = new Client({ name: "mcp-events-demo-subscriber", version: "0.1.0" });
 const Result = z.looseObject({});
 
-/** A request for an MCP Events method, which the SDK has no typed helper for. */
+/** Sends a request for an MCP Events method. The SDK has no typed function for these methods. */
 function request(method: string, params: Record<string, unknown> = {}): Promise<any> {
   return client.request({ method, params }, Result);
 }
@@ -50,7 +49,7 @@ async function callTool(name: string, args: Record<string, unknown>) {
 
 const secret = newSecret();
 
-// ---- Reacting to events --------------------------------------------------
+// ---- Event handlers ------------------------------------------------------
 
 const seen = new Set<string>();
 
@@ -122,7 +121,7 @@ const callback = createServer(async (req, res) => {
     return;
   }
 
-  // Acknowledge first; deliveries are retried until they get a 2xx.
+  // Send the response first. Svix retries a delivery until it gets a 2xx.
   res.writeHead(204).end();
   if (seen.has(payload.eventId)) {
     console.log(c.dim(`(duplicate ${payload.eventId}, ignored)`));
@@ -186,8 +185,8 @@ console.log(c.dim(`Callback listening on :${config.callbackPort}, advertised as 
 await client.connect(new StreamableHTTPClientTransport(new URL(config.mcpServerUrl)));
 const info = client.getServerVersion();
 console.log(`Connected to ${c.bold(info?.title ?? info?.name ?? "?")} ${c.dim(`(protocol ${client.getNegotiatedProtocolVersion()})`)}`);
-// The server declares both the extension and OpenAI's top-level `events`,
-// but the SDK only keeps capabilities it knows, so look for the extension.
+// The server declares the extension and OpenAI's top-level `events`. The SDK
+// keeps only the capabilities that it knows. Thus check the extension.
 const capabilities = client.getServerCapabilities() as
   | { events?: unknown; extensions?: Record<string, unknown> }
   | undefined;
