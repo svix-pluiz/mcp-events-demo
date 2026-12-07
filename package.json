@@ -1,0 +1,28 @@
+{
+  "name": "mcp-events-demo",
+  "private": true,
+  "type": "module",
+  "description": "MCP Events demo backed by Svix, with a fake partial GitHub App that emits CI and review events",
+  "engines": {
+    "node": ">=23.6"
+  },
+  "scripts": {
+    "setup": "node --env-file-if-exists=.env src/setup.ts",
+    "start": "node --env-file-if-exists=.env src/server.ts",
+    "subscriber": "node --env-file-if-exists=.env src/subscriber.ts",
+    "typecheck": "tsc --noEmit",
+    "opencode:workspace": "scripts/opencode-workspace.sh",
+    "opencode:watch": "scripts/opencode-watch.sh"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/client": "^2.4.0",
+    "@modelcontextprotocol/node": "^2.1.2",
+    "@modelcontextprotocol/server": "^2.4.0",
+    "svix": "^2.11.2",
+    "zod": "^4.6.7"
+  }
+}

@@ -1,0 +1,413 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add retry budget to the HTTP client · acme/widgets#42 (simulated)</title>
+<style>
+  :root {
+    --fg: #1f2328; --muted: #59636e; --border: #d1d9e0; --border-muted: #d1d9e0b3;
+    --canvas: #ffffff; --subtle: #f6f8fa; --inset: #f6f8fa;
+    --accent: #0969da; --success: #1f883d; --success-emph: #1f883d; --danger: #d1242f;
+    --attention: #9a6700; --attention-bg: #fff8c5; --done: #8250df;
+    --btn-bg: #f6f8fa; --btn-border: #d1d9e0; --sim: #fff8c5; --sim-border: #d4a72c66;
+    color-scheme: light dark;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --fg: #f0f6fc; --muted: #9198a1; --border: #3d444d; --border-muted: #3d444db3;
+      --canvas: #0d1117; --subtle: #151b23; --inset: #010409;
+      --accent: #4493f8; --success: #3fb950; --success-emph: #238636; --danger: #f85149;
+      --attention: #d29922; --attention-bg: #bb800926; --done: #ab7df8;
+      --btn-bg: #212830; --btn-border: #3d444d; --sim: #bb800914; --sim-border: #bb800966;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--canvas); color: var(--fg);
+    font: 14px/1.5 -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif;
+  }
+  a { color: var(--accent); text-decoration: none; }
+  code, pre { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; font-size: 12px; }
+  :not(pre) > code { background: var(--subtle); border-radius: 6px; padding: .2em .4em; font-size: 85%; }
+  svg { fill: currentColor; vertical-align: text-bottom; flex-shrink: 0; }
+
+  .sim-banner { background: var(--sim); border-bottom: 1px solid var(--sim-border); padding: 6px 32px; font-size: 12px; color: var(--muted); }
+
+  header.repo { background: var(--subtle); border-bottom: 1px solid var(--border); padding: 16px 32px 0; }
+  .crumbs { display: flex; align-items: center; gap: 8px; font-size: 20px; }
+  .crumbs .owner { color: var(--accent); font-weight: 400; }
+  .crumbs .name { color: var(--accent); font-weight: 600; }
+  .crumbs .vis { font-size: 12px; border: 1px solid var(--border); border-radius: 2em; padding: 0 7px; color: var(--muted); font-weight: 500; }
+  nav.repo-tabs { display: flex; gap: 8px; margin-top: 16px; }
+  .tab { display: flex; align-items: center; gap: 8px; padding: 8px 8px 12px; color: var(--fg); border-bottom: 2px solid transparent; }
+  .tab.selected { border-bottom-color: #fd8c73; font-weight: 600; }
+  .counter { background: var(--border-muted); border-radius: 2em; padding: 0 6px; font-size: 12px; font-weight: 500; line-height: 18px; }
+
+  main { max-width: 1280px; margin: 0 auto; padding: 24px 32px; }
+  h1.title { font-size: 32px; font-weight: 400; margin: 0 0 8px; }
+  h1.title .num { color: var(--muted); font-weight: 300; }
+  .state-line { display: flex; align-items: center; gap: 8px; color: var(--muted); padding-bottom: 16px; border-bottom: 1px solid var(--border); }
+  .state { display: inline-flex; align-items: center; gap: 4px; background: var(--success-emph); color: #fff; border-radius: 2em; padding: 5px 12px; font-weight: 500; }
+  .branch { background: #ddf4ff; color: var(--accent); border-radius: 6px; padding: 2px 6px; font-family: ui-monospace, monospace; font-size: 12px; }
+  @media (prefers-color-scheme: dark) { .branch { background: #388bfd26; } }
+  nav.pr-tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-top: 16px; }
+  nav.pr-tabs .tab { padding: 8px 16px; border: 1px solid transparent; border-bottom: 0; border-radius: 6px 6px 0 0; margin-bottom: -1px; color: var(--muted); }
+  nav.pr-tabs .tab.selected { border-color: var(--border); background: var(--canvas); color: var(--fg); font-weight: 400; }
+
+  .layout { display: grid; grid-template-columns: minmax(0, 1fr) 320px; gap: 24px; margin-top: 24px; }
+  @media (max-width: 960px) { .layout { grid-template-columns: 1fr; } }
+
+  .timeline { position: relative; }
+  .timeline::before { content: ""; position: absolute; left: 56px; top: 0; bottom: 0; width: 2px; background: var(--border); z-index: 0; }
+  .comment { display: flex; gap: 16px; position: relative; z-index: 1; margin-bottom: 16px; }
+  .avatar { width: 40px; height: 40px; border-radius: 50%; flex-shrink: 0; display: grid; place-items: center; color: #fff; font-weight: 600; font-size: 15px; }
+  .avatar.sm { width: 20px; height: 20px; font-size: 10px; display: inline-grid; vertical-align: middle; margin-right: 2px; }
+  .box { flex: 1; border: 1px solid var(--border); border-radius: 6px; background: var(--canvas); min-width: 0; }
+  .box-head { background: var(--subtle); border-bottom: 1px solid var(--border); padding: 8px 16px; border-radius: 6px 6px 0 0; color: var(--muted); display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
+  .box-head b { color: var(--fg); }
+  .box-body { padding: 16px; }
+  .box-body p { margin: 0 0 8px; } .box-body p:last-child { margin: 0; }
+  .box-body ul { margin: 0; padding-left: 2em; }
+  .label-pill { border: 1px solid var(--border); border-radius: 2em; padding: 0 7px; font-size: 12px; font-weight: 500; margin-left: auto; }
+
+  .item { display: flex; align-items: flex-start; gap: 8px; position: relative; z-index: 1; padding: 4px 0 16px 40px; color: var(--muted); }
+  .badge { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; background: var(--subtle); border: 2px solid var(--canvas); color: var(--muted); flex-shrink: 0; }
+  .badge.success { background: var(--success-emph); color: #fff; }
+  .badge.danger { background: var(--danger); color: #fff; }
+  .badge.done { background: var(--done); color: #fff; }
+  .item-body { padding-top: 5px; flex: 1; min-width: 0; }
+  .item-body b { color: var(--fg); }
+  .item .when { color: var(--muted); }
+  details.logs { margin-top: 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--canvas); color: var(--fg); }
+  details.logs summary { cursor: pointer; padding: 8px 12px; display: flex; gap: 8px; align-items: center; }
+  details.logs pre { margin: 0; padding: 12px 16px; background: var(--inset); border-top: 1px solid var(--border); overflow-x: auto; border-radius: 0 0 6px 6px; }
+  .review-box { margin-top: 8px; color: var(--fg); }
+  .file-ref { font-family: ui-monospace, monospace; font-size: 12px; color: var(--fg); }
+
+  .merge { display: flex; gap: 16px; position: relative; z-index: 1; }
+  .merge .box { border-width: 1px; }
+  .merge-row { display: flex; gap: 12px; padding: 16px; border-bottom: 1px solid var(--border); align-items: flex-start; }
+  .merge-row:last-child { border-bottom: 0; }
+  .merge-row .icon { width: 32px; height: 32px; border-radius: 50%; display: grid; place-items: center; color: #fff; flex-shrink: 0; }
+  .merge-row h4 { margin: 0; font-size: 16px; font-weight: 600; }
+  .merge-row .sub { color: var(--muted); font-size: 12px; }
+  .check-line { display: flex; align-items: center; gap: 8px; padding: 8px 0 0; font-size: 13px; }
+  .check-line .muted { color: var(--muted); }
+  .ok { color: var(--success); } .bad { color: var(--danger); } .wait { color: var(--attention); }
+
+  button, .btn {
+    font: inherit; font-size: 14px; font-weight: 500; line-height: 20px; padding: 5px 16px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--btn-border); background: var(--btn-bg); color: var(--fg); display: inline-flex; gap: 6px; align-items: center;
+  }
+  button:hover { filter: brightness(.97); }
+  button.primary { background: var(--success-emph); border-color: #1f232826; color: #fff; }
+  button.danger { color: var(--danger); }
+  button:disabled { opacity: .55; cursor: not-allowed; }
+  input, select, textarea {
+    font: inherit; font-size: 14px; padding: 5px 12px; border-radius: 6px; border: 1px solid var(--border);
+    background: var(--canvas); color: var(--fg); width: 100%;
+  }
+  textarea { min-height: 64px; resize: vertical; }
+
+  aside .section { border-bottom: 1px solid var(--border-muted); padding: 0 0 16px; margin-bottom: 16px; }
+  aside h3 { font-size: 12px; font-weight: 600; color: var(--muted); margin: 0 0 8px; }
+  aside .muted { color: var(--muted); font-size: 12px; }
+  .sim { border: 1px dashed var(--sim-border); background: var(--sim); border-radius: 6px; padding: 12px; margin-bottom: 16px; }
+  .sim h3 { color: var(--attention); display: flex; gap: 6px; align-items: center; }
+  .sim .row { display: flex; gap: 8px; margin: 8px 0; }
+  .sim .row > * { flex: 1; justify-content: center; }
+  .sim hr { border: 0; border-top: 1px solid var(--sim-border); margin: 12px 0; }
+  .event { font-size: 12px; padding: 6px 0; border-bottom: 1px solid var(--border-muted); word-break: break-all; }
+  .event:last-child { border-bottom: 0; }
+  .err { color: var(--danger); }
+</style>
+</head>
+<body>
+<div class="sim-banner">Simulated pull request from the fake GitHub App in the Svix MCP Events demo. Nothing here talks to GitHub.</div>
+
+<header class="repo">
+  <div class="crumbs">
+    <svg width="16" height="16" viewBox="0 0 16 16" style="color:var(--muted)"><path d="M2 2.5A2.5 2.5 0 0 1 4.5 0h8.75a.75.75 0 0 1 .75.75v12.5a.75.75 0 0 1-.75.75h-2.5a.75.75 0 0 1 0-1.5h1.75v-2h-8a1 1 0 0 0-.71 1.71.75.75 0 0 1-1.06 1.06A2.5 2.5 0 0 1 2 11.5Zm10.5-1h-8a1 1 0 0 0-1 1v6.71A2.5 2.5 0 0 1 4.5 9h8ZM5 12.25a.25.25 0 0 1 .25-.25h3.5a.25.25 0 0 1 .25.25v3.25a.25.25 0 0 1-.4.2l-1.45-1.09a.25.25 0 0 0-.3 0L5.4 15.7a.25.25 0 0 1-.4-.2Z"/></svg>
+    <span class="owner">acme</span><span style="color:var(--muted)">/</span><span class="name">widgets</span>
+    <span class="vis">Public</span>
+  </div>
+  <nav class="repo-tabs">
+    <span class="tab">Code</span>
+    <span class="tab">Issues</span>
+    <span class="tab selected">Pull requests <span class="counter">1</span></span>
+    <span class="tab">Actions</span>
+  </nav>
+</header>
+
+<main>
+  <h1 class="title"><span id="title"></span> <span class="num">#42</span></h1>
+  <div class="state-line">
+    <span class="state"><svg width="16" height="16" viewBox="0 0 16 16"><path d="M1.5 3.25a2.25 2.25 0 1 1 3 2.122v5.256a2.251 2.251 0 1 1-1.5 0V5.372A2.25 2.25 0 0 1 1.5 3.25Zm5.677-.177L9.573.677A.25.25 0 0 1 10 .854V2.5h1A2.5 2.5 0 0 1 13.5 5v5.628a2.251 2.251 0 1 1-1.5 0V5a1 1 0 0 0-1-1h-1v1.646a.25.25 0 0 1-.427.177L7.177 3.427a.25.25 0 0 1 0-.354ZM3.75 2.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm0 9.5a.75.75 0 1 0 0 1.5.75.75 0 0 0 0-1.5Zm8.25.75a.75.75 0 1 0 1.5 0 .75.75 0 0 0-1.5 0Z"/></svg>Open</span>
+    <span><b style="color:var(--fg)">octo-dev</b> wants to merge 1 commit into <span class="branch">main</span> from <span class="branch">retry-budget</span></span>
+  </div>
+  <nav class="pr-tabs">
+    <span class="tab selected">Conversation <span class="counter" id="conv-count">0</span></span>
+    <span class="tab">Commits <span class="counter">1</span></span>
+    <span class="tab">Checks <span class="counter" id="checks-count">0</span></span>
+    <span class="tab">Files changed <span class="counter">3</span></span>
+  </nav>
+
+  <div class="layout">
+    <div>
+      <div class="timeline" id="timeline"></div>
+      <div class="merge" id="merge"></div>
+    </div>
+
+    <aside>
+      <div class="sim">
+        <h3><svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 0a8 8 0 1 1 0 16A8 8 0 0 1 8 0ZM1.5 8a6.5 6.5 0 1 0 13 0 6.5 6.5 0 0 0-13 0Zm4.879-2.773 4.264 2.559a.25.25 0 0 1 0 .428l-4.264 2.559A.25.25 0 0 1 6 10.559V5.442a.25.25 0 0 1 .379-.215Z"/></svg>Simulate</h3>
+        <div class="muted">Each action is sent through Svix to MCP Events subscribers.</div>
+
+        <hr>
+        <h3>CI · <code>test</code></h3>
+        <div class="row">
+          <button class="danger" onclick="act({ action: 'check_run', conclusion: 'failure' })">✕ Fail</button>
+          <button class="primary" onclick="act({ action: 'check_run', conclusion: 'success' })">✓ Pass</button>
+        </div>
+
+        <hr>
+        <h3>Review as <input id="reviewer" value="senior-reviewer" style="width:auto;display:inline-block;padding:1px 6px;font-size:12px"></h3>
+        <textarea id="reviewBody" placeholder="Leave a review"></textarea>
+        <div class="row">
+          <button onclick="review('commented', '')">Comment</button>
+          <button class="primary" onclick="review('approved', 'LGTM')">Approve</button>
+        </div>
+        <div class="row">
+          <button class="danger" onclick="review('changes_requested', 'Please address the comments.')">Request changes</button>
+        </div>
+        <div class="row">
+          <select id="path"></select>
+          <input id="line" type="number" value="26" min="1" style="max-width:72px">
+        </div>
+        <textarea id="lineBody" placeholder="Comment on this line"></textarea>
+        <div class="row"><button onclick="lineComment()">Add line comment</button></div>
+      </div>
+
+      <div class="section">
+        <h3>Reviewers</h3>
+        <div id="reviewers" class="muted">No reviews</div>
+      </div>
+      <div class="section">
+        <h3>MCP Events subscriptions <span class="muted">(Svix endpoints)</span></h3>
+        <div id="subs" class="muted">Loading…</div>
+      </div>
+      <div class="section" style="border:0">
+        <h3>Sent events</h3>
+        <div id="events" class="muted">None yet</div>
+      </div>
+    </aside>
+  </div>
+</main>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+/** Just enough Markdown: paragraphs, `- ` lists and inline code. */
+function md(text) {
+  const inline = (s) => esc(s).replace(/`([^`]+)`/g, "<code>$1</code>");
+  return String(text ?? "").split(/\n{2,}/).map((block) => {
+    const lines = block.split("\n");
+    return lines.every((l) => l.startsWith("- "))
+      ? `<ul>${lines.map((l) => `<li>${inline(l.slice(2))}</li>`).join("")}</ul>`
+      : `<p>${lines.map(inline).join("<br>")}</p>`;
+  }).join("");
+}
+function ago(iso) {
+  const s = Math.max(0, (Date.now() - new Date(iso).getTime()) / 1000);
+  if (s < 45) return "just now";
+  if (s < 90) return "1 minute ago";
+  if (s < 3600) return `${Math.round(s / 60)} minutes ago`;
+  return `${Math.round(s / 3600)} hours ago`;
+}
+const COLORS = ["#8250df", "#bf3989", "#0969da", "#1a7f37", "#bc4c00", "#cf222e"];
+function avatar(login, small) {
+  const color = COLORS[[...login].reduce((a, c) => a + c.charCodeAt(0), 0) % COLORS.length];
+  return `<span class="avatar ${small ? "sm" : ""}" style="background:${color}">${esc(login[0].toUpperCase())}</span>`;
+}
+const ICON = {
+  check: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M13.78 4.22a.75.75 0 0 1 0 1.06l-7.25 7.25a.75.75 0 0 1-1.06 0L2.22 9.28a.751.751 0 0 1 .018-1.042.751.751 0 0 1 1.042-.018L6 10.94l6.72-6.72a.75.75 0 0 1 1.06 0Z"/></svg>',
+  x: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M3.72 3.72a.75.75 0 0 1 1.06 0L8 6.94l3.22-3.22a.749.749 0 0 1 1.275.326.749.749 0 0 1-.215.734L9.06 8l3.22 3.22a.749.749 0 0 1-.326 1.275.749.749 0 0 1-.734-.215L8 9.06l-3.22 3.22a.751.751 0 0 1-1.042-.018.751.751 0 0 1-.018-1.042L6.94 8 3.72 4.78a.75.75 0 0 1 0-1.06Z"/></svg>',
+  dot: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 4a4 4 0 1 1 0 8 4 4 0 0 1 0-8Z"/></svg>',
+  eye: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M8 2c1.981 0 3.671.992 4.933 2.078 1.27 1.091 2.187 2.345 2.637 3.023a1.62 1.62 0 0 1 0 1.798c-.45.678-1.367 1.932-2.637 3.023C11.67 13.008 9.981 14 8 14c-1.981 0-3.671-.992-4.933-2.078C1.797 10.83.88 9.576.43 8.898a1.62 1.62 0 0 1 0-1.798c.45-.677 1.367-1.931 2.637-3.022C4.33 2.992 6.019 2 8 2ZM1.679 7.932a.12.12 0 0 0 0 .136c.411.622 1.241 1.75 2.366 2.717C5.176 11.758 6.527 12.5 8 12.5c1.473 0 2.825-.742 3.955-1.715 1.124-.967 1.954-2.096 2.366-2.717a.12.12 0 0 0 0-.136c-.412-.621-1.242-1.75-2.366-2.717C10.824 4.242 9.473 3.5 8 3.5c-1.473 0-2.825.742-3.955 1.715-1.124.967-1.954 2.096-2.366 2.717ZM8 10a2 2 0 1 1-.001-3.999A2 2 0 0 1 8 10Z"/></svg>',
+  comment: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M1 2.75C1 1.784 1.784 1 2.75 1h10.5c.966 0 1.75.784 1.75 1.75v7.5A1.75 1.75 0 0 1 13.25 12H9.06l-2.573 2.573A1.458 1.458 0 0 1 4 13.543V12H2.75A1.75 1.75 0 0 1 1 10.25Zm1.75-.25a.25.25 0 0 0-.25.25v7.5c0 .138.112.25.25.25h2a.75.75 0 0 1 .75.75v2.19l2.72-2.72a.749.749 0 0 1 .53-.22h4.5a.25.25 0 0 0 .25-.25v-7.5a.25.25 0 0 0-.25-.25Z"/></svg>',
+  merge: '<svg width="16" height="16" viewBox="0 0 16 16"><path d="M5.45 5.154A4.25 4.25 0 0 0 9.25 7.5h1.378a2.251 2.251 0 1 1 0 1.5H9.25A5.734 5.734 0 0 1 5 7.123v3.505a2.25 2.25 0 1 1-1.5 0V5.372a2.25 2.25 0 1 1 1.95-.218ZM4.25 13.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5Zm8.5-4.5a.75.75 0 1 0 0-1.5.75.75 0 0 0 0 1.5ZM5 3.25a.75.75 0 1 0 0 .005V3.25Z"/></svg>',
+};
+
+let pull = null;
+
+async function act(body) {
+  const res = await fetch("/api/actions", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
+  const out = await res.json();
+  if (!res.ok) alert(out.error);
+  await refresh();
+}
+function review(state, fallback) {
+  act({ action: "review", reviewer: $("reviewer").value, state, body: $("reviewBody").value || fallback });
+  $("reviewBody").value = "";
+}
+function lineComment() {
+  const body = $("lineBody").value.trim();
+  if (!body) return $("lineBody").focus();
+  act({ action: "review_comment", reviewer: $("reviewer").value, path: $("path").value, line: Number($("line").value), body });
+  $("lineBody").value = "";
+}
+
+function checkItem(c) {
+  const ok = c.conclusion === "success";
+  return { t: c.completed_at, html: `
+    <div class="item">
+      <span class="badge ${ok ? "success" : "danger"}">${ok ? ICON.check : ICON.x}</span>
+      <div class="item-body">
+        <b>CI / ${esc(c.name)}</b> ${ok ? "passed" : "failed"} on <code>${esc(c.head_sha.slice(0, 7))}</code> <span class="when">${ago(c.completed_at)}</span>
+        <details class="logs" ${ok ? "" : "open"}>
+          <summary><span class="${ok ? "ok" : "bad"}">${ok ? ICON.check : ICON.x}</span>${esc(c.output.title)} <span style="color:var(--muted)">· ${esc(c.output.summary)}</span></summary>
+          <pre>${esc(c.output.text)}</pre>
+        </details>
+      </div>
+    </div>` };
+}
+function reviewItem(r) {
+  const [cls, icon, verb] = {
+    approved: ["success", ICON.check, "approved these changes"],
+    changes_requested: ["danger", ICON.x, "requested changes"],
+    commented: ["", ICON.eye, "reviewed"],
+  }[r.state];
+  return { t: r.submitted_at, html: `
+    <div class="item">
+      <span class="badge ${cls}">${icon}</span>
+      <div class="item-body">
+        ${avatar(r.user.login, true)} <b>${esc(r.user.login)}</b> ${verb} <span class="when">${ago(r.submitted_at)}</span>
+        ${r.body ? `<div class="box review-box"><div class="box-body">${md(r.body)}</div></div>` : ""}
+      </div>
+    </div>` };
+}
+function lineCommentItem(c) {
+  return { t: c.created_at, html: `
+    <div class="comment">
+      ${avatar(c.user.login)}
+      <div class="box">
+        <div class="box-head"><span class="file-ref">${esc(c.path)}</span> <span>line ${c.line}</span></div>
+        <div class="box-head" style="background:var(--canvas)"><b>${esc(c.user.login)}</b> commented <span>${ago(c.created_at)}</span></div>
+        <div class="box-body">${md(c.body)}</div>
+      </div>
+    </div>` };
+}
+function commentItem(c) {
+  return { t: c.created_at, html: `
+    <div class="comment">
+      ${avatar(c.user.login)}
+      <div class="box">
+        <div class="box-head"><b>${esc(c.user.login)}</b> commented <span>${ago(c.created_at)}</span></div>
+        <div class="box-body">${md(c.body)}</div>
+      </div>
+    </div>` };
+}
+
+function renderMerge() {
+  const last = pull.checks.at(-1);
+  const latestReview = [...pull.reviews].reverse().find((r) => r.state !== "commented");
+  const checks = !last
+    ? { color: "var(--attention)", icon: ICON.dot, title: "Some checks haven't completed yet", sub: "1 expected check",
+        line: `<span class="wait">${ICON.dot}</span><b>CI / test</b> <span class="muted">Expected — Waiting for status to be reported</span>` }
+    : last.conclusion === "success"
+      ? { color: "var(--success-emph)", icon: ICON.check, title: "All checks have passed", sub: "1 successful check",
+          line: `<span class="ok">${ICON.check}</span><b>CI / test</b> <span class="muted">Successful — ${esc(last.output.title)}</span>` }
+      : { color: "var(--danger)", icon: ICON.x, title: "Some checks were not successful", sub: "1 failing check",
+          line: `<span class="bad">${ICON.x}</span><b>CI / test</b> <span class="muted">Failing — ${esc(last.output.title)}</span>` };
+  const rev = !latestReview
+    ? { color: "var(--attention)", icon: ICON.dot, title: "Review required", sub: "At least 1 approving review is required." }
+    : latestReview.state === "approved"
+      ? { color: "var(--success-emph)", icon: ICON.check, title: "Changes approved", sub: `${esc(latestReview.user.login)} approved these changes` }
+      : { color: "var(--danger)", icon: ICON.x, title: "Changes requested", sub: `${esc(latestReview.user.login)} requested changes` };
+  const mergeable = last?.conclusion === "success" && latestReview?.state === "approved";
+  $("merge").innerHTML = `
+    <span class="avatar" style="background:${mergeable ? "var(--success-emph)" : "var(--muted)"}">${ICON.merge}</span>
+    <div class="box">
+      <div class="merge-row"><span class="icon" style="background:${rev.color}">${rev.icon}</span>
+        <div><h4>${rev.title}</h4><div class="sub">${rev.sub}</div></div></div>
+      <div class="merge-row"><span class="icon" style="background:${checks.color}">${checks.icon}</span>
+        <div style="flex:1"><h4>${checks.title}</h4><div class="sub">${checks.sub}</div>
+          <div class="check-line">${checks.line}</div></div></div>
+      <div class="merge-row"><span class="icon" style="background:${mergeable ? "var(--success-emph)" : "var(--muted)"}">${mergeable ? ICON.check : ICON.x}</span>
+        <div style="flex:1"><h4>${mergeable ? "This branch has no conflicts with the base branch" : "Merging is blocked"}</h4>
+          <div class="sub">${mergeable ? "Merging can be performed automatically." : "Merging needs a passing check and an approving review."}</div>
+          <div style="margin-top:12px"><button class="primary" disabled title="Simulated pull request">Merge pull request</button></div></div></div>
+    </div>`;
+}
+
+function render() {
+  $("title").textContent = pull.title;
+  $("checks-count").textContent = pull.checks.length;
+  $("conv-count").textContent = pull.reviews.length + pull.review_comments.length + pull.comments.length;
+
+  const opening = `
+    <div class="comment">
+      ${avatar(pull.author)}
+      <div class="box">
+        <div class="box-head"><b>${esc(pull.author)}</b> commented <span>${ago(pull.created_at)}</span><span class="label-pill">Author</span></div>
+        <div class="box-body">${md(pull.body)}</div>
+      </div>
+    </div>`;
+  const items = [
+    ...pull.checks.map(checkItem),
+    ...pull.reviews.map(reviewItem),
+    ...pull.review_comments.map(lineCommentItem),
+    ...pull.comments.map(commentItem),
+  ].sort((a, b) => a.t.localeCompare(b.t));
+  $("timeline").innerHTML = opening + items.map((i) => i.html).join("");
+  renderMerge();
+
+  const latest = {};
+  for (const r of pull.reviews) latest[r.user.login] = r.state;
+  $("reviewers").innerHTML = Object.entries(latest).map(([login, state]) => `
+    <div style="display:flex;align-items:center;gap:6px;color:var(--fg);font-size:12px;margin:4px 0">${avatar(login, true)}<b>${esc(login)}</b>
+      <span style="margin-left:auto" class="${state === "approved" ? "ok" : state === "changes_requested" ? "bad" : ""}">${state === "approved" ? ICON.check : state === "changes_requested" ? ICON.x : ICON.comment}</span></div>`).join("") || "No reviews";
+}
+
+function renderEvents(events) {
+  $("events").innerHTML = events.slice(0, 20).map((e) => `
+    <div class="event"><code>${esc(e.name)}</code><br>${esc(e.summary)}
+      <span style="color:var(--muted)">→ ${e.svixMessageId ? esc(e.svixMessageId) : "sending…"}</span>
+      ${e.error ? `<div class="err">${esc(e.error)}</div>` : ""}</div>`).join("") || "None yet";
+}
+
+async function refreshSubs() {
+  try {
+    const { subscriptions, error } = await (await fetch("/api/subscriptions")).json();
+    if (error) throw new Error(error);
+    $("subs").innerHTML = subscriptions.map((s) => `
+      <div class="event"><code>${esc(s.event)}</code> ${s.disabled ? '<span class="err">disabled</span>' : ""}<br>
+        <span style="color:var(--muted)">${esc(s.arguments)} · ${s.url.includes("/svix/streams/") ? "push stream" : "webhook"}</span></div>`).join("")
+      || "None. Set up opencode or run <code>npm run subscriber</code>.";
+  } catch (e) {
+    $("subs").innerHTML = `<span class="err">${esc(e.message)}</span>`;
+  }
+}
+
+let lastState = "";
+async function refresh() {
+  const state = await (await fetch("/api/state")).json();
+  pull = state.pull;
+  const key = JSON.stringify(state);
+  if (key !== lastState) {
+    lastState = key;
+    if (!$("path").options.length) $("path").innerHTML = pull.files.map((f) => `<option>${esc(f)}</option>`).join("");
+    render();
+    renderEvents(state.events);
+  }
+}
+
+refresh();
+refreshSubs();
+setInterval(refresh, 1500);
+setInterval(refreshSubs, 4000);
+setInterval(() => pull && render(), 30000); // keep "x minutes ago" fresh
+</script>
+</body>
+</html>

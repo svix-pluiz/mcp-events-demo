@@ -1,0 +1,9 @@
+{
+  "name": "widgets",
+  "private": true,
+  "type": "module",
+  "description": "acme/widgets, as checked out on the `retry-budget` branch of PR #42 (MCP Events demo)",
+  "scripts": {
+    "test": "node --test"
+  }
+}
