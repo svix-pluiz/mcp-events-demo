@@ -70,7 +70,9 @@ const server = createServer(async (req, res) => {
     }
     if (req.method === "POST" && url.pathname === "/svix/streams") {
       const out = handleStreamDelivery(req.headers, await readBody(req));
-      return out.body === undefined ? res.writeHead(out.status).end() : json(res, out.status, out.body);
+      const body = out.body === undefined ? "" : JSON.stringify(out.body);
+      res.writeHead(out.status, { "content-type": "application/json", "content-length": Buffer.byteLength(body) });
+      return res.end(body);
     }
     if (req.method === "GET" && url.pathname === "/") {
       res.writeHead(200, { "content-type": "text/html; charset=utf-8" }).end(UI);
