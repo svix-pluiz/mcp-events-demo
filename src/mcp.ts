@@ -1,6 +1,6 @@
 // The MCP server, with the official SDK. `createMcpHandler` serves both
 // protocol versions: 2026-07-28 clients (for example, opencode) and 2025
-// clients (for example, the webhook subscriber). It keeps no session state.
+// clients (for example, ChatGPT). It keeps no session state.
 //
 // The server supplies tools and MCP Events. Svix sends the events:
 //

@@ -71,22 +71,6 @@ the relay with `--token c_…`.
 - **opencode says that the code is "already fixed", but the tests fail.** The
   automations are from an old session. Reset the demo.
 
-## Webhook subscriber
-
-The subscriber is a second MCP client. It uses webhook delivery, as ChatGPT
-does. To use it, do steps 1 to 6, then:
-
-1. Start a second relay:
-   ```bash
-   npx svix-cli listen http://127.0.0.1:4000/callback
-   ```
-2. In `.env`, set `CALLBACK_URL` to the URL that this relay shows.
-3. Start the subscriber:
-   ```bash
-   npm run subscriber -- --repo acme/widgets --pr 42
-   ```
-
-The subscriber shows each event. Ctrl-C deletes its subscriptions.
 ## Events
 
 | Event                                        | Trigger                                                   |

@@ -384,7 +384,7 @@ async function refreshSubs() {
     $("subs").innerHTML = subscriptions.map((s) => `
       <div class="event"><code>${esc(s.event)}</code> ${s.disabled ? '<span class="err">disabled</span>' : ""}<br>
         <span style="color:var(--muted)">${esc(s.arguments)} · ${s.url.includes("stream=") ? "push stream" : "webhook"}</span></div>`).join("")
-      || "None. Set up opencode or run <code>npm run subscriber</code>.";
+      || "None. Ask opencode to watch the pull request.";
   } catch (e) {
     $("subs").innerHTML = `<span class="err">${esc(e.message)}</span>`;
   }

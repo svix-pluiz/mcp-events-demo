@@ -1,8 +1,8 @@
-// Functions that MCP Events subscribers use to receive Svix deliveries.
+// Functions for the Svix deliveries to the stream callbacks.
 import { randomBytes } from "node:crypto";
 import { Webhook } from "svix";
 
-/** Makes a new `whsec_` secret. MCP Events subscribers send it in `delivery.secret`. */
+/** Makes a new `whsec_` secret for a Svix subscription. */
 export function newSecret(): string {
   return `whsec_${randomBytes(32).toString("base64")}`;
 }

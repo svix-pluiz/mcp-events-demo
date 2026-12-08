@@ -28,13 +28,4 @@ export const config = {
   get streamCallbackUrl() {
     return env("STREAM_CALLBACK_URL", `http://127.0.0.1:${this.port}/svix/streams`);
   },
-  get mcpServerUrl() {
-    return env("MCP_SERVER_URL", "http://127.0.0.1:3000/mcp");
-  },
-  get callbackPort() {
-    return Number(env("CALLBACK_PORT", "4000"));
-  },
-  get callbackUrl() {
-    return env("CALLBACK_URL", "http://127.0.0.1:4000/callback");
-  },
 };
